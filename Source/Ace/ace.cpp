@@ -67,6 +67,10 @@ extern BYTE ZXKeyboard[8];
 int ACEMICState, ACETopBorder, ACELeftBorder;
 BYTE acecolour[1024], acelatch=4;
 
+static int loop;
+static int fts,sts, chars;
+static int Sy;
+
 static BYTE ReadInputPort(int Address, int *tstates);
 static BYTE idleDataBus = 0x20;
 
@@ -116,6 +120,9 @@ void ace_initialise()
 
 void ace_reset()
 {
+        loop=machine.tperscanline;
+        fts=sts=chars=0;
+        Sy=0;
         z80_reset();
         InitialiseJoysticks();
         Form1->BuildMenuJoystickSelection();
@@ -355,11 +362,11 @@ int ace_do_scanline(SCANLINE *CurScanLine)
 {
         int ts,i;
         static int ink,paper;
-        static int Sy=0, loop=207;
         static int borrow=0;
-        static int fts=0, sts=0, chars=0, delay=0;
+        static int delay=0;
         static int shift_register;
         static int clean_exit=1;
+        static int IntDue=0, IntPending=0;
         int inv,bitmap,chr, attr;
         int MaxScanLen;
         int PrevBit=0, PrevGhost=0;
@@ -392,13 +399,21 @@ int ace_do_scanline(SCANLINE *CurScanLine)
 
                 if (z80.pc.w==0x1820) WavStartRec();
 
-                ts=z80_do_opcode();
-                if (!fts)
+                ts=0;
+                if (fts>0 && IntDue)
                 {
-                        int intlen=z80_interrupt(idleDataBus);
-                        ts+=intlen;
-                        if (intlen) WavStop();
+                        ts+=z80_interrupt(idleDataBus);
+                        IntDue=0;
+                        IntPending=1664-fts+1;
                 }
+                else if (IntPending>0)
+                        ts+=z80_interrupt(idleDataBus);
+
+                if (ts) WavStop();
+                else ts+=z80_do_opcode();
+
+                if (IntPending>0)
+                        IntPending-=ts;
 
                 i=70;
                 while(FlashLoading && IsFlashLoadable() && i)
@@ -406,6 +421,7 @@ int ace_do_scanline(SCANLINE *CurScanLine)
                         ts=z80_do_opcode();
                         WavClockTick(ts,0);
                         i--;
+                        if (!WavPlaying()) break;
                 }
                 if (!WavPlaying()) FlashLoading=0;
 
@@ -477,14 +493,14 @@ int ace_do_scanline(SCANLINE *CurScanLine)
                 loop += machine.tperscanline;
 
                 Sy++;
-                if (Sy==311)
+                if (Sy>=machine.scanlines)
                 {
-                        fts=0;
+                        fts -= machine.tperframe;
+                        IntDue = 1;
                         CurScanLine->sync_len=414;
                         CurScanLine->sync_type = SYNCTYPEV;
+                        emulator.scanlinesPerFrame = Sy;
                         Sy=0;
-                        borrow=0;
-                        loop=machine.tperscanline;
                 }
 
                 clean_exit=1;
