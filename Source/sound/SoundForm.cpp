@@ -39,7 +39,6 @@ __fastcall TMidiForm::TMidiForm(TComponent* Owner)
 {
         int i,Devices;
         MIDIOUTCAPS moc;
-        TIniFile *ini;
 
         Devices=midiOutGetNumDevs();
 
@@ -56,10 +55,6 @@ __fastcall TMidiForm::TMidiForm(TComponent* Owner)
 
         MidiBox->ItemIndex=1;
         Midi.Start();
-
-        ini = new TIniFile(emulator.inipath);
-        LoadSettings(ini);
-        delete ini;
 }
 //---------------------------------------------------------------------------
 void __fastcall TMidiForm::OKClick(TObject *Sender)
@@ -67,11 +62,6 @@ void __fastcall TMidiForm::OKClick(TObject *Sender)
         Form1->Midi1->Checked=false;
         MidiChange(NULL);
         Close();
-}
-//---------------------------------------------------------------------------
-void __fastcall TMidiForm::FormDestroy(TObject *Sender)
-{
-        Midi.Stop();
 }
 //---------------------------------------------------------------------------
 void __fastcall TMidiForm::MidiChange(TObject *Sender)

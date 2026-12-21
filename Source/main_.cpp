@@ -63,6 +63,7 @@
 #include "symbolstore.h"
 #include "SymBrowse.h"
 #include "Spectra\Spectra.h"
+#include "spec48.h"
 #include "Chroma\Chroma.h"
 #include "MemoryWindow.h"
 #include "Hist.h"
@@ -99,7 +100,6 @@ extern bool ShowSplash;
 extern int frametstates;
 
 extern "C" void z80_reset();
-extern "C" int z80_nmi();
 extern char **CommandLine;
 extern void spec_load_z80(char *fname);
 extern void spec_load_sna(char *fname);
@@ -113,42 +113,45 @@ int VKRSHIFT=VK_RSHIFT, VKLSHIFT=VK_LSHIFT;
 int AutoLoadCount=0;
 
 SCANLINE *BuildLine, Video;
+HANDLE SoundDXReady;
 
 static bool iniFileExists = false;
+static HWND OldhWnd=NULL;
+static int lastRZXFrameCount=0;
+static int Drive=0;
+static bool restartNeeded = false;
 
 const int bufferLength = 255;
 char webBuffer[bufferLength];
 
 //---------------------------------------------------------------------------
 
-void __fastcall TForm1::WndProc(TMessage &Message)
+void __fastcall TForm1::WMKillFocus(TWMKillFocus &Message)
 {
-        switch(Message.Msg)
-        {
-        case WM_USER:
-                if (RunFrameEnable)
-                        Form1->RunFrame();
-                break;
-
-        case WM_KILLFOCUS:
-                PCAllKeysUp();
-                break;
-
-        default:
-                break;
-        }
-	TForm::WndProc(Message);
+    PCAllKeysUp();
+}
+void __fastcall TForm1::WMEraseBkgnd(TWMEraseBkgnd &Message)
+{
+    Message.Result = 1; // Indicate background is handled
+}
+void __fastcall TForm1::CreateWnd()
+{
+    RenderEnd();
+    TForm::CreateWnd();
+    RenderInit();
+    AccurateInit(true);
 }
 
 //---------------------------------------------------------------------------
 __fastcall TForm1::TForm1(TComponent* Owner)
-        : TForm(Owner)
+        : TForm(Owner), ThreadPool(THREADPOOLSIZE)
 {
         AnsiString IniPath;
         char path[256];
         int i;
 
-        RunFrameEnable=false;
+        RunFrameEnable=FrameIsRunning=false;
+        mWindowHandle=NULL;
 
         strcpy(emulator.cwd, (FileNameGetPath(Application->ExeName)).c_str());
         if (emulator.cwd[strlen(emulator.cwd)-1]!='\\')
@@ -209,7 +212,9 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
 {
         TIniFile *ini;
 
-        RunFrameEnable=false;
+        AccDrawInit();
+
+	SoundDXReady = CreateEvent(NULL, FALSE, FALSE, "SoundDX_Ready");
 
         Application->OnMessage = AppMessage;
 
@@ -225,7 +230,6 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
         EnableSplashScreen->Checked = ShowSplash;
 
         iniFileExists = FileExists(emulator.inipath);
-        LoadSettings(ini);
 
         RenderMode=ini->ReadInteger("MAIN","RenderMode", RENDERGDI);
 
@@ -236,8 +240,6 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
         }
 
         delete ini;
-
-        Timer2->Interval=1000;
 
         LEDGreenOn = new Graphics::TBitmap;
         LEDGreenOff = new Graphics::TBitmap;
@@ -256,7 +258,7 @@ void __fastcall TForm1::FormCreate(TObject *Sender)
         BuildZX81ExamplesMenu();
         BuildSpectrumExamplesMenu();
 
-        if (Sound.Initialise(Form1->Handle, machine.fps, 16, 44100, 2)) MessageBox(NULL, "", "Sound Error", 0);
+        if (Sound.Initialise(Form1->Handle, SoundDXReady, machine.fps, 16, 44100, 2)) MessageBox(NULL, "", "Sound Error", 0);
 
         if (emulator.checkInstallationPathLength && strlen(emulator.cwd) >= 180)
         {
@@ -354,6 +356,7 @@ void __fastcall TForm1::KeyboardMap1Click(TObject *Sender)
 //---------------------------------------------------------------------------
 void __fastcall TForm1::N1001Click(TObject *Sender)
 {
+        if (FullScreen) SwitchFullScreen();
         N1001->Checked=true;
         N2001->Checked=false;
         N4001->Checked=false;
@@ -368,17 +371,25 @@ void __fastcall TForm1::N1001Click(TObject *Sender)
 
         ClientWidth=BaseWidth;
         ClientHeight=BaseHeight;
-        if (StatusBar1->Visible)
+        if (StatusBar2->Checked)
         {
+                StatusBar1->Visible = true;
                 ClientHeight += StatusBar1->Height;
                 StatusBar1->Refresh();
                 StatusBar1->Invalidate();
+        }
+
+        if (Form1->Handle != OldhWnd)
+        {
+                OldhWnd = Form1->Handle;
+                Sound.ReInitialise(Form1->Handle, NULL, NULL, NULL, NULL);
         }
 }
 //-----------------------------------------------------------------------
 
 void __fastcall TForm1::N2001Click(TObject *Sender)
 {
+        if (FullScreen) SwitchFullScreen();
         N1001->Checked=false;
         N2001->Checked=true;
         N4001->Checked=false;
@@ -393,17 +404,25 @@ void __fastcall TForm1::N2001Click(TObject *Sender)
 
         ClientWidth=BaseWidth*2;
         ClientHeight=BaseHeight*2;
-        if (StatusBar1->Visible)
+        if (StatusBar2->Checked)
         {
+                StatusBar1->Visible = true;
                 ClientHeight += StatusBar1->Height;
                 StatusBar1->Refresh();
                 StatusBar1->Invalidate();
+        }
+
+        if (Form1->Handle != OldhWnd)
+        {
+                OldhWnd = Form1->Handle;
+                Sound.ReInitialise(Form1->Handle, NULL, NULL, NULL, NULL);
         }
 }
 //---------------------------------------------------------------------------
 
 void __fastcall TForm1::N4001Click(TObject *Sender)
 {
+        if (FullScreen) SwitchFullScreen();
         N1001->Checked=false;
         N2001->Checked=false;
         N4001->Checked=true;
@@ -418,17 +437,25 @@ void __fastcall TForm1::N4001Click(TObject *Sender)
 
         ClientWidth=BaseWidth*4;
         ClientHeight=BaseHeight*4;
-        if (StatusBar1->Visible)
+        if (StatusBar2->Checked)
         {
+                StatusBar1->Visible = true;
                 ClientHeight += StatusBar1->Height;
                 StatusBar1->Refresh();
                 StatusBar1->Invalidate();
+        }
+
+        if (Form1->Handle != OldhWnd)
+        {
+                OldhWnd = Form1->Handle;
+                Sound.ReInitialise(Form1->Handle, NULL, NULL, NULL, NULL);
         }
 }
 //---------------------------------------------------------------------------
 
 void __fastcall TForm1::UserDefined1Click(TObject *Sender)
 {
+        if (FullScreen) SwitchFullScreen();
         N1001->Checked=false;
         N2001->Checked=false;
         N4001->Checked=false;
@@ -450,11 +477,18 @@ void __fastcall TForm1::UserDefined1Click(TObject *Sender)
 
         ClientWidth=baseWidth;
         ClientHeight=baseHeight;
-        if (StatusBar1->Visible)
+        if (StatusBar2->Checked)
         {
+                StatusBar1->Visible = true;
                 ClientHeight += StatusBar1->Height;
                 StatusBar1->Refresh();
                 StatusBar1->Invalidate();
+        }
+
+        if (Form1->Handle != OldhWnd)
+        {
+                OldhWnd = Form1->Handle;
+                Sound.ReInitialise(Form1->Handle, NULL, NULL, NULL, NULL);
         }
 }
 //---------------------------------------------------------------------------
@@ -514,15 +548,10 @@ void __fastcall TForm1::Keyboard1Click(TObject *Sender)
 void __fastcall TForm1::InsertTape1Click(TObject *Sender)
 {
         AnsiString Extension, Filename;
-        int stopped;
-
-        stopped=emulation_stop;
-        emulation_stop=true;
 
         PCAllKeysUp();
         if (!OpenTape1->Execute())
         {
-                emulation_stop=stopped;
                 return;
         }
 
@@ -568,8 +597,6 @@ void __fastcall TForm1::InsertTape1Click(TObject *Sender)
 
                         loadFileSymbolsProxy(Filename.c_str());
         }
-
-        emulation_stop=stopped;
 }
 //---------------------------------------------------------------------------
 
@@ -649,20 +676,22 @@ void __fastcall TForm1::LoadSnapshot1Click(TObject *Sender)
         emulation_stop=1;
         Sound.InitDevices();
 
-        if (BasicLister->ListerAvailable())
-        {
-                BasicLister->Clear();
-        }
-
         if (HistoryBox->Visible)
         {
                 HistoryBox->ToolButtonClearClick(NULL);
         }
 
+        rzx_close();
+
         if ((Ext == ".Z81") || (Ext == ".ACE")) load_snap(Path.c_str());
         if (Ext == ".Z80") spec_load_z80(Path.c_str());
         if (Ext == ".SNA") spec_load_sna(Path.c_str());
         emulation_stop=stopped;
+
+        if (BasicLister->ListerAvailable())
+        {
+                BasicLister->Refresh(false);
+        }
 
         Dbg->UpdateVals();
 }
@@ -724,10 +753,9 @@ void __fastcall TForm1::FormClose(TObject *Sender, TCloseAction &Action)
 
         struct dirent *ent;
 
-        Dbg->DisableMemoryWindowAutoUpdates();
+        MemoryWindow->MemoryWindowTimerEnable(false);
 
-        char escKey = VK_ESCAPE;
-        if (FullScreen) FormKeyPress(NULL, escKey);
+        if (FullScreen) SwitchFullScreen();
         
         if (!Restart)
         {
@@ -739,13 +767,14 @@ void __fastcall TForm1::FormClose(TObject *Sender, TCloseAction &Action)
         if (machine.exit) machine.exit();
 
         emulation_stop=true;
-        RunFrameEnable=false;
+        StopFrames();
 
         PCAllKeysUp();
 
         Sound.End();
 
         RenderEnd();
+        AccDrawClose();
 
         if ((dir = opendir(emulator.temppath)) != NULL)
         {
@@ -775,24 +804,43 @@ void __fastcall TForm1::ViewPrinterClick(TObject *Sender)
 }
 //---------------------------------------------------------------------------
 
+// Allow/disallow automatic frame resumption after hardware changes.
+void TForm1::RunFramesAllow(void)
+{
+        mDisallowFrames=false;
+        RunFrames();
+}
+
+void TForm1::StopFramesDisallow(void)
+{
+        mDisallowFrames=true;
+        StopFrames();
+}
+
+void TForm1::RunFrames(void)
+{
+        if (mDisallowFrames || RunFrameEnable) return;
+        while (FrameIsRunning) Sleep(10);
+        RunFrameEnable=true;
+        ThreadPool.EnqueueTask(new TTask(HandleRunFrameThreadProc, (void *)this));
+}
+
+void TForm1::StopFrames(void)
+{
+        // This gives a new frame a chance to start before stopping it, preventing
+        //   the possibility of more than one frame task from running simultaneously.
+        if (RunFrameEnable) while (!FrameIsRunning) Sleep(10);
+
+        RunFrameEnable=false;
+        while (FrameIsRunning) Sleep(10);
+}
+
 void __fastcall TForm1::Timer2Timer(TObject *Sender)
 {
         static int startup=0;
         int targetfps;
         AnsiString Filename, Ext;
         int i=0;
-
-        static HWND OldhWnd=NULL;
-
-        if (Form1->Handle != OldhWnd)
-        {
-                OldhWnd=Form1->Handle;
-
-                RenderEnd();
-                RenderInit();
-                AccurateInit(true);
-        }
-
 
         if (startup<=6) startup++;
 
@@ -815,8 +863,7 @@ void __fastcall TForm1::Timer2Timer(TObject *Sender)
                 {
                         Filename=CommandLine[i];
 
-                        char escKey = VK_ESCAPE;
-                        if (Filename.UpperCase()=="FULLSCREEN") FormKeyPress(NULL, escKey);
+                        if (Filename.UpperCase()=="FULLSCREEN") SwitchFullScreen();
 
                         Ext = FileNameGetExt(Filename);
 
@@ -849,6 +896,15 @@ void __fastcall TForm1::Timer2Timer(TObject *Sender)
                 break;
         default:
                 break;
+        }
+
+        if (restartNeeded)
+        {
+                restartNeeded = false;
+                const bool disableResetStatus = false;
+                HW->UpdateHardwareSettings(disableResetStatus);
+
+                HardReset1Click(NULL);
         }
 
         if (P3Drive->Height<80)
@@ -897,16 +953,46 @@ void __fastcall TForm1::Timer2Timer(TObject *Sender)
                 }
         }
 
-        AnsiString scanlinesInfo = "";
-        if (emulator.scanlinesPerFrame > 0)
+        if (RZXModePlay())
         {
-                scanlinesInfo = "     ";
-                scanlinesInfo += emulator.scanlinesPerFrame;
-                scanlinesInfo += " Scanlines";
+                AnsiString RZXInfo = "    ";
+
+                if (emulator.machine!=MACHINESPECTRUM) rzx_close();
+                if (lastRZXFrameCount>RZXFrameCount) lastRZXFrameCount=0;
+                RZXInfo += RZXFrameCount;
+                RZXInfo += "/";
+                RZXInfo += RZXFramesTotal;
+                RZXInfo += " > ";
+                RZXInfo += RZXFrameCount-lastRZXFrameCount;
+                RZXInfo += "fps ";
+                if (RZXErrorFrame>0)
+                {
+                        RZXInfo += "(Error at ";
+                        RZXInfo += RZXErrorFrame;
+                        RZXInfo += ")";
+                }
+                StatusBar1->Panels->Items[3]->Text = RZXInfo;
+                lastRZXFrameCount=RZXFrameCount;
         }
-        StatusBar1->Panels->Items[3]->Text = scanlinesInfo;
+        else
+        {
+                AnsiString scanlinesInfo = "";
+                if (emulator.scanlinesPerFrame > 0)
+                {
+                        scanlinesInfo = "     ";
+                        scanlinesInfo += emulator.scanlinesPerFrame;
+                        scanlinesInfo += " Scanlines";
+                }
+                StatusBar1->Panels->Items[3]->Text = scanlinesInfo;
+        }
         
         StatusBar1->Panels->Items[1]->Text = text;
+        if (machine.drivebusy==0 && machine.drivebusy == Drive)
+        {
+                // make sure drive light turns off
+                StatusBar1->Refresh();
+                StatusBar1->Invalidate();
+        }
         fps=0;
 
         zx81.vsyncsound=Sound1->Checked;
@@ -930,106 +1016,104 @@ void __fastcall TForm1::WavLoadBtnClick(TObject *Sender)
 }
 //---------------------------------------------------------------------------
 
+void TForm1::SwitchFullScreen(void)
+{
+        FullScreen = !FullScreen;
+
+        if (FullScreen)
+        {
+                SaveX=Left;
+                SaveY=Top;
+                SaveW=ClientWidth;
+                SaveH=ClientHeight;
+                SaveWinW=Width;
+                SaveWinH=Height;
+                SaveStyle=GetWindowLongPtr(Form1->Handle, GWL_STYLE);
+                SaveExStyle=GetWindowLongPtr(Form1->Handle, GWL_EXSTYLE);
+                FileMenu1->Visible=false;
+                View1->Visible=false;
+                Control1->Visible=false;
+                Options1->Visible=false;
+                Tools1->Visible=false;
+                Help1->Visible=false;
+
+                Screen->Cursor = crNone;
+                RenderInit();
+                RecalcPalette();
+                RecalcWinSize();
+                AccurateInit(true);
+                Artifacts->TrackBarChange(NULL);
+                SetWindowLongPtr(Form1->Handle, GWL_EXSTYLE, WS_EX_APPWINDOW | WS_EX_TOPMOST);
+                SetWindowLongPtr(Form1->Handle, GWL_STYLE, WS_POPUP | WS_VISIBLE);
+                if (RenderMode==RENDERGDI)
+                {
+                        DEVMODE Mode;
+                        int i, retval;
+
+                        SaveScrW = GetSystemMetrics(SM_CXSCREEN);
+                        SaveScrH = GetSystemMetrics(SM_CYSCREEN);
+                        SaveScrBpp = GetDeviceCaps(Form1->Canvas->Handle, BITSPIXEL)
+                                * GetDeviceCaps(Form1->Canvas->Handle, PLANES);
+
+                        i=0;
+                        memset(&Mode, 0, sizeof(DEVMODE));
+                        do
+                        {
+                                retval=EnumDisplaySettings(NULL,i, &Mode);
+
+                                if ((unsigned short)Mode.dmPelsWidth == FScreen.Width
+                                        && (unsigned short)Mode.dmPelsHeight == FScreen.Height
+                                        && (unsigned short)Mode.dmBitsPerPel == FScreen.Bpp)
+                                {
+                                        ChangeDisplaySettings(&Mode, CDS_FULLSCREEN);
+                                        retval=0;
+                                }
+
+                                i++;
+                        } while(retval);
+
+                        SetWindowPos(Form1->Handle, HWND_TOPMOST, 0, 0, FScreen.Width, FScreen.Height, SWP_SHOWWINDOW);
+                        ChangeDisplaySettings(&Mode, CDS_FULLSCREEN);
+                        ShowWindow(Form1->Handle, SW_MAXIMIZE);
+                }
+        }
+        else
+        {
+                if (RenderMode==RENDERGDI)
+                {
+                        ChangeDisplaySettings(NULL, 0);
+                }
+                RenderInit();
+                Screen->Cursor = crDefault;
+                AccurateInit(true);
+                ClientWidth=SaveW;
+                ClientHeight=SaveH;
+                Width=SaveWinW;
+                Height=SaveWinH;
+                Left=SaveX;
+                Top=SaveY;
+                StatusBar1->Visible = StatusBar2->Checked;
+                FileMenu1->Visible=true;
+                View1->Visible=true;
+                Control1->Visible=true;
+                Options1->Visible=true;
+                Tools1->Visible=true;
+                Help1->Visible=true;
+                SetWindowLongPtr(Form1->Handle, GWL_EXSTYLE, SaveExStyle);
+                SetWindowLongPtr(Form1->Handle, GWL_STYLE, SaveStyle);
+                SetWindowPos(Form1->Handle, HWND_NOTOPMOST,
+                                Left,Top,
+                                Width,
+                                Height, SWP_SHOWWINDOW);
+                RecalcPalette();
+                RecalcWinSize();
+                Artifacts->TrackBarChange(NULL);
+        }
+}
+
 void __fastcall TForm1::FormKeyPress(TObject *Sender, char& Key)
 {
-        extern void RecalcWinSize(void);
         if (Key == ' ') rzx_close();
-
-        // CTRL + [ generates the same key code as ESC and so an additional check is made to see if the right control key is being pressed
-        if (Key == VK_ESCAPE && !IsAsyncKeyPressed(VK_RCONTROL))
-        {
-                FullScreen = !FullScreen;
-
-                if (FullScreen)
-                {
-                        SaveX=Left;
-                        SaveY=Top;
-                        SaveW=ClientWidth;
-                        SaveH=ClientHeight;
-                        SaveWinW=Width;
-                        SaveWinH=Height;
-                        SaveStyle=GetWindowLongPtr(Form1->Handle, GWL_STYLE);
-                        SaveExStyle=GetWindowLongPtr(Form1->Handle, GWL_EXSTYLE);
-                        FileMenu1->Visible=false;
-                        View1->Visible=false;
-                        Control1->Visible=false;
-                        Options1->Visible=false;
-                        Tools1->Visible=false;
-                        Help1->Visible=false;
-
-                        Screen->Cursor = crNone;
-                        RenderInit();
-                        RecalcPalette();
-                        RecalcWinSize();
-                        AccurateInit(true);
-                        Artifacts->TrackBarChange(NULL);
-                        SetWindowLongPtr(Form1->Handle, GWL_EXSTYLE, WS_EX_APPWINDOW | WS_EX_TOPMOST);
-                        SetWindowLongPtr(Form1->Handle, GWL_STYLE, WS_POPUP | WS_VISIBLE);
-                        if (RenderMode==RENDERGDI)
-                        {
-                                DEVMODE Mode;
-                                int i, retval;
-
-                                SaveScrW = GetSystemMetrics(SM_CXSCREEN);
-                                SaveScrH = GetSystemMetrics(SM_CYSCREEN);
-                                SaveScrBpp = GetDeviceCaps(Form1->Canvas->Handle, BITSPIXEL)
-                                                * GetDeviceCaps(Form1->Canvas->Handle, PLANES);
-
-                                i=0;
-                                memset(&Mode, 0, sizeof(DEVMODE));
-                                do
-                                {
-                                        retval=EnumDisplaySettings(NULL,i, &Mode);
-
-                                        if ((unsigned short)Mode.dmPelsWidth == FScreen.Width
-                                                && (unsigned short)Mode.dmPelsHeight == FScreen.Height
-                                                && (unsigned short)Mode.dmBitsPerPel == FScreen.Bpp)
-                                        {
-                                                ChangeDisplaySettings(&Mode, CDS_FULLSCREEN);
-                                                retval=0;
-                                        }
-
-                                        i++;
-                                } while(retval);
-
-                                SetWindowPos(Form1->Handle, HWND_TOPMOST, 0, 0, FScreen.Width, FScreen.Height, SWP_SHOWWINDOW);
-                                ChangeDisplaySettings(&Mode, CDS_FULLSCREEN);
-                                ShowWindow(Form1->Handle, SW_MAXIMIZE);
-                        }
-                }
-                else
-                {
-                        if (RenderMode==RENDERGDI)
-                        {
-                                ChangeDisplaySettings(NULL, 0);
-                        }
-                        RenderInit();
-                        Screen->Cursor = crDefault;
-                        AccurateInit(true);
-                        ClientWidth=SaveW;
-                        ClientHeight=SaveH;
-                        Width=SaveWinW;
-                        Height=SaveWinH;
-                        Left=SaveX;
-                        Top=SaveY;
-                        FileMenu1->Visible=true;
-                        View1->Visible=true;
-                        Control1->Visible=true;
-                        Options1->Visible=true;
-                        Tools1->Visible=true;
-                        Help1->Visible=true;
-                        SetWindowLongPtr(Form1->Handle, GWL_EXSTYLE, SaveExStyle);
-                        SetWindowLongPtr(Form1->Handle, GWL_STYLE, SaveStyle);
-                        SetWindowPos(Form1->Handle, HWND_NOTOPMOST,
-                                        Left,Top,
-                                        Width,
-                                        Height, SWP_SHOWWINDOW);
-                        RecalcPalette();
-                        RecalcWinSize();
-                        Artifacts->TrackBarChange(NULL);
-                }
-
-        }
 }
 //---------------------------------------------------------------------------
 
@@ -1139,8 +1223,7 @@ void __fastcall TForm1::InverseVideoClick(TObject *Sender)
 
 void __fastcall TForm1::FormDeactivate(TObject *Sender)
 {
-        char escKey = VK_ESCAPE;
-        if (FullScreen) FormKeyPress(NULL, escKey);
+        if (FullScreen) SwitchFullScreen();
 }
 //---------------------------------------------------------------------------
 
@@ -1184,6 +1267,7 @@ void TForm1::LoadSettings(TIniFile *ini)
 
         SpectraColourEnable->Checked      = ini->ReadBool("MAIN", "SpectraColourEnable",      SpectraColourEnable->Checked);
         ChromaColourEnable->Checked       = ini->ReadBool("MAIN", "ChromaColourEnable",       ChromaColourEnable->Checked);
+        ConnectLambdaColour->Checked      = ini->ReadBool("MAIN", "ConnectLambdaColour",      ConnectLambdaColour->Checked);
         ConnectSpectrum128Keypad->Checked = ini->ReadBool("MAIN", "ConnectSpectrum128Keypad", ConnectSpectrum128Keypad->Checked);
         ConnectJoystick1->Checked         = ini->ReadBool("MAIN", "ConnectJoystick1",         ConnectJoystick1->Checked);
         ConnectJoystick2->Checked         = ini->ReadBool("MAIN", "ConnectJoystick2",         ConnectJoystick2->Checked);
@@ -1233,6 +1317,7 @@ void TForm1::LoadSettings(TIniFile *ini)
         spectrum.spectrum128Keypad       = (CFGBYTE)(ConnectSpectrum128Keypad->Checked ? 1 : 0);
         spectrum.spectraColourSwitchOn   = (CFGBYTE)(SpectraColourEnable->Checked      ? 1 : 0);
         zx81.chromaColourSwitchOn        = (CFGBYTE)(ChromaColourEnable->Checked       ? 1 : 0);
+        zx81.lambdaColourConnected       = (CFGBYTE)(ConnectLambdaColour->Checked      ? 1 : 0);
 
         machine.joystick1Connected       = (CFGBYTE)(ConnectJoystick1->Checked         ? 1 : 0);
         machine.joystick2Connected       = (CFGBYTE)(ConnectJoystick2->Checked         ? 1 : 0);
@@ -1309,6 +1394,7 @@ void TForm1::SaveSettings(TIniFile *ini)
 
         ini->WriteBool("MAIN", "SpectraColourEnable",      SpectraColourEnable->Checked);
         ini->WriteBool("MAIN", "ChromaColourEnable",       ChromaColourEnable->Checked);
+        ini->WriteBool("MAIN", "ConnectLambdaColour",      ConnectLambdaColour->Checked);
         ini->WriteBool("MAIN", "ConnectSpectrum128Keypad", ConnectSpectrum128Keypad->Checked);
         ini->WriteBool("MAIN", "ConnectJoystick1",         ConnectJoystick1->Checked);
         ini->WriteBool("MAIN", "ConnectJoystick2",         ConnectJoystick2->Checked);
@@ -1654,12 +1740,11 @@ void __fastcall TForm1::None1Click(TObject *Sender)
 
 void __fastcall TForm1::StatusBar2Click(TObject *Sender)
 {
-        StatusBar1->Visible = !StatusBar1->Visible;
+        StatusBar2->Checked = !StatusBar2->Checked;
+        StatusBar1->Visible = StatusBar2->Checked;
 
         if (StatusBar1->Visible) Height += StatusBar1->Height;
         else Height -= StatusBar1->Height;
-
-        StatusBar2->Checked = StatusBar1->Visible;
 }
 
 //---------------------------------------------------------------------------
@@ -1771,7 +1856,7 @@ void __fastcall TForm1::FormMouseUp(TObject *Sender, TMouseButton Button,
 
 void __fastcall TForm1::GenerateNMI1Click(TObject *Sender)
 {
-        nmiOccurred = 1;
+        if (machine.nmiInterrupt) machine.nmiInterrupt();
 }
 //---------------------------------------------------------------------------
 void FetchFolderList(vector<AnsiString>* pEntries, AnsiString path)
@@ -2101,6 +2186,12 @@ void __fastcall TForm1::ConfigItem1Click(TObject *Sender)
 }
 //---------------------------------------------------------------------------
 
+void TForm1::LoadAtStartup(void)
+{
+        LoadIniFile(emulator.inipath);
+        Show();
+}
+
 void TForm1::LoadIniFile(AnsiString FileName)
 {                      
         TIniFile *ini;
@@ -2126,9 +2217,9 @@ void TForm1::LoadIniFile(AnsiString FileName)
         ParallelPort->LoadSettings(ini);
         MidiForm->LoadSettings(ini);
         ZipFile->LoadSettings(ini);
-        BasicLister->LoadSettings(ini);
         LoadBasicListingOptionsForm->LoadSettings(ini);
         SaveBasicListingOptionsForm->LoadSettings(ini);
+        BasicLister->LoadSettings(ini);
 
         delete ini;
 
@@ -2259,6 +2350,20 @@ void __fastcall TForm1::ChromaColourEnableClick(TObject *Sender)
 }
 //---------------------------------------------------------------------------
 
+void __fastcall TForm1::ConnectLambdaColourClick(TObject *Sender)
+{
+        bool previousConnectLambdaColour = ConnectLambdaColour->Checked;
+
+        ConnectLambdaColour->Checked = !ConnectLambdaColour->Checked;
+        zx81.lambdaColourConnected = ConnectLambdaColour->Checked;
+
+        if (previousConnectLambdaColour)
+        {
+                DisableLambda();
+        }
+}
+//---------------------------------------------------------------------------
+
 void MoveWindow(TForm* form, int& x, int& y)
 {
         if (x != -1 && y != -1)
@@ -2368,87 +2473,107 @@ void __fastcall TForm1::FormShow(TObject *Sender)
         StatusBar1->Invalidate();
 }
 //---------------------------------------------------------------------------
-void __fastcall TForm1::RunFrame()
+
+int TForm1::HandleRunFrameThreadProc(void *param)
 {
-        static int j, borrow, Drive;
+        TForm1* self = static_cast<TForm1*>(param);
+
+        if(!self) return -1;
+
+        try {
+                self->HandleRunFrame();
+        }
+        catch (...) {
+                self->FrameIsRunning = false;
+                self->RunFrameEnable = false;
+                ZXDB("Unknown Internal Error Occurred. Executing hard reset.");
+                restartNeeded = true;
+        }
+        return 0;
+}
+
+void TForm1::HandleRunFrame(void)
+{
+        int j;
+        int borrow=0;
         unsigned short rshift = VK_RSHIFT;
         unsigned short lshift = VK_LSHIFT;
 
-        if (emulator.UseRShift)
+        while(RunFrameEnable)
         {
-                bool L=IsAsyncKeyPressed(VK_LSHIFT);
-                bool R=IsAsyncKeyPressed(VK_RSHIFT);
-                TShiftState z;
+                FrameIsRunning = true;
+                WaitForSingleObject(SoundDXReady,1000);
+                ResetEvent(SoundDXReady);
 
-                if (R != RShift)
+                Sound.Frame(emulation_stop || emulator.single_step);
+                if (!emulation_stop && !emulator.single_step) LiveMemoryWindow->Update();
+
+                if (emulator.UseRShift)
                 {
-                        RShift=R;
-                        if (R) FormKeyDown(NULL, rshift, z);
-                        else FormKeyUp(NULL, rshift,z);
+                        bool L=IsAsyncKeyPressed(VK_LSHIFT);
+                        bool R=IsAsyncKeyPressed(VK_RSHIFT);
+                        TShiftState z;
+
+                        if (R != RShift)
+                        {
+                                RShift=R;
+                                if (R) FormKeyDown(NULL, rshift, z);
+                                else FormKeyUp(NULL, rshift,z);
+                        }
+
+                        if (L != LShift)
+                        {
+                                LShift=L;
+                                if (L) FormKeyDown(NULL, lshift,z);
+                                else FormKeyUp(NULL, lshift,z);
+                        }
                 }
 
-                if (L != LShift)
+                if (emulation_stop)
                 {
-                        LShift=L;
-                        if (L) FormKeyDown(NULL, lshift,z);
-                        else FormKeyUp(NULL, lshift,z);
+                        AccurateUpdateDisplay(false);
+                        continue;
+                }
+                if (AutoLoadCount) DoAutoLoad();
+
+                if (machine.drivebusy != Drive)
+                {
+                        StatusBar1->Refresh();
+                        StatusBar1->Invalidate();
+                        Drive=machine.drivebusy;
+                }
+
+                if (spectrum.kmouse)
+                {
+                        mouse.x = Controls::Mouse->CursorPos.x;
+                        mouse.y = Screen->Height - Controls::Mouse->CursorPos.y;
+                }
+
+                fps++;
+                frametstates=0;
+
+                j=emulator.single_step?1:(machine.tperframe + borrow);
+
+                if (j!=1 && !AutoLoadCount)
+                {
+                        j *= emulator.speedup;
+                }
+
+                while (j>0 && !emulation_stop)
+                {
+                        j-= machine.do_scanline(BuildLine);
+                        AccurateDraw(BuildLine);
+                }
+
+                if (!emulation_stop) borrow=j;
+                else borrow=0;
+
+                if (romcartridge.type == ROMCARTRIDGEZXC1)
+                {
+                        RomCartridgeZXC1TimerTick();
                 }
         }
-
-        Sound.Frame(emulation_stop || emulator.single_step);
-
-        if (emulation_stop)
-        {
-                AccurateUpdateDisplay(false);
-                return;
-        }
-        if (AutoLoadCount) DoAutoLoad();
-
-        if (machine.drivebusy != Drive)
-        {
-                StatusBar1->Refresh();
-                StatusBar1->Invalidate();
-                Drive=machine.drivebusy;
-        }
-
-        if (spectrum.kmouse)
-        {
-                mouse.x = Controls::Mouse->CursorPos.x;
-                mouse.y = Screen->Height - Controls::Mouse->CursorPos.y;
-        }
-
-        fps++;
-        frametstates=0;
-
-        j=emulator.single_step?1:(machine.tperframe + borrow);
-
-        if (emulator.machine != MACHINESPECTRUM && j!=1 && !AutoLoadCount)
-        {
-                j += (emulator.speedup * machine.tperframe) / machine.tperscanline;
-        }
-
-        while (j>0 && !emulation_stop)
-        {
-                j-= machine.do_scanline(BuildLine);
-                AccurateDraw(BuildLine);
-                //WaitForSingleObject(Mutex,INFINITE);
-                //templine=BuildLine;
-                //BuildLine=DisplayLine;
-                //DisplayLine=templine;
-                //BuildLine->sync_len=DisplayLine->sync_len;
-                //BuildLine->sync_valid=DisplayLine->sync_valid;
-                //ReleaseMutex(Mutex);
-                //SwitchToThread();
-                //Sleep(0);
-                //AccurateDraw(DisplayLine);
-        }
-
-        if (!emulation_stop) borrow=j;
-
-        if (romcartridge.type == ROMCARTRIDGEZXC1)
-        {
-                RomCartridgeZXC1TimerTick();
-        }
+        FrameIsRunning = false;
 }
 
 //---------------------------------------------------------------------------
@@ -2927,8 +3052,7 @@ void __fastcall TForm1::ConnectJoystick2Click(TObject *Sender)
 
 void __fastcall TForm1::ZoomFullScreenClick(TObject *Sender)
 {
-        char escKey = VK_ESCAPE;
-        FormKeyPress(Sender, escKey);
+        SwitchFullScreen();
 }
 //---------------------------------------------------------------------------
 
@@ -3077,6 +3201,12 @@ void __fastcall TForm1::SwitchOnZ80AssemblerClick(TObject *Sender)
 {
         SwitchOnZ80Assembler->Checked = !SwitchOnZ80Assembler->Checked;
         zx81.z80AssemblerOn = (CFGBYTE)(SwitchOnZ80Assembler->Checked ?  1 : 0);
+}
+//---------------------------------------------------------------------------
+
+void __fastcall TForm1::FormPaint(TObject *Sender)
+{
+        AccPaint();
 }
 //---------------------------------------------------------------------------
 

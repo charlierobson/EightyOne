@@ -64,7 +64,7 @@ CSound Sound;
 // Each time we're called we store the provided information, and only when everything
 // needed has been provided do we actually do anything.
 
-int CSound::Initialise(HWND hWnd, int FPS, int BitsPerSample, int SampleRate, int Channels)
+int CSound::Initialise(HWND hWnd, HANDLE readyEvent, int FPS, int BitsPerSample, int SampleRate, int Channels)
 {
         // If a parameter is not NULL, store the data
 
@@ -88,7 +88,7 @@ int CSound::Initialise(HWND hWnd, int FPS, int BitsPerSample, int SampleRate, in
 
         // Start by initialsing DirectSound
 
-        int r = DXSound.Initialise(m_hWnd, m_FPS, m_BitsPerSample, m_SampleRate, m_Channels);
+        int r = DXSound.Initialise(m_hWnd, readyEvent, m_FPS, m_BitsPerSample, m_SampleRate, m_Channels);
         if (r)
         {
                 return(r);
@@ -113,10 +113,13 @@ int CSound::Initialise(HWND hWnd, int FPS, int BitsPerSample, int SampleRate, in
         BeeperTick=0;
         BeeperTickIncr=(1<<24)/m_SampleRate;
 
-        InitDevices();  // initialise sound generating devices
+        if (FPS || BitsPerSample || SampleRate || Channels)
+        {  // Only initialise sound generating devices if sound parameters have changed
+                InitDevices();
 
-        sp0256_AL2.SetSamplingFreq(m_SampleRate);
-        Digitalker.SetSamplingFreq(m_SampleRate);
+                sp0256_AL2.SetSamplingFreq(m_SampleRate);
+                Digitalker.SetSamplingFreq(m_SampleRate);
+        }
 
         DXSound.Play();
         return(0);
@@ -127,14 +130,8 @@ int CSound::Initialise(HWND hWnd, int FPS, int BitsPerSample, int SampleRate, in
 
 int CSound::ReInitialise(HWND hWnd, int FPS, int BitsPerSample, int SampleRate, int Channels)
 {
-        if (!hWnd) hWnd = m_hWnd;
-        if (!FPS) FPS = m_FPS;
-        if (!BitsPerSample) BitsPerSample = m_BitsPerSample;
-        if (!SampleRate) SampleRate = m_SampleRate;
-        if (!Channels) Channels = m_Channels;
-
         End();
-        return Initialise(hWnd,FPS,BitsPerSample,SampleRate,Channels);
+        return Initialise(hWnd,NULL,FPS,BitsPerSample,SampleRate,Channels);
 }
 
 // End() - free the sound buffer and tell DirectSould it's all over.
@@ -142,6 +139,7 @@ void CSound::End(void)
 {
         DXSound.End();
         if(Buffer) delete []Buffer;
+        Buffer = NULL;
 }
 
 void CSound::InitDevices()
@@ -708,6 +706,8 @@ void CSound::DigiTalkOverlay(void)
 void CSound::Frame(bool pause)
 {                  
         int f;
+
+        if (Buffer==NULL) return;
 
         if (pause)
         {

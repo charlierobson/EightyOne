@@ -139,6 +139,10 @@ USEUNIT("Joystick\Joystick.cpp");
 USEUNIT("sound\midi.cpp");
 USEFORM("Keypad_.cpp", Keypad128);
 USEUNIT("Keypad\keypad.cpp");
+USEUNIT("Lambda\lambdaBasicLoader.cpp");
+USEUNIT("Lambda\lambdaBasicLister.cpp");
+USEUNIT("ThreadPool.cpp");
+USEUNIT("Spectrum\timexBasicLister.cpp");
 //---------------------------------------------------------------------------
 #include "SplashScreen.h"
 #include "main_.h"
@@ -189,6 +193,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR cmdline, int)
                 p+=strlen(p)+1;
         }
         CommandLine[i]=NULL;
+        free(CmdLineRaw);
 
         i=0;
         while(CommandLine[i])
@@ -215,7 +220,6 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR cmdline, int)
                 Form1->GatherWindowsIfRequired();
                 Form1->Caption = "EightyOne";
                 Form1->Timer2->Enabled=true;
-                Form1->RunFrameEnable=1;
                 Form1->SetFocus();
 
                 Application->Run();
@@ -231,6 +235,7 @@ int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR cmdline, int)
                  Application->ShowException(&exception);
         }
 
+        free(CommandLine);
         return 0;
 }
 //---------------------------------------------------------------------------
