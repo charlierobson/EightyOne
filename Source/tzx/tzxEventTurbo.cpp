@@ -142,16 +142,16 @@ bool TTZXFile::EventTurbo(void)
         {
                 if (CurrentBitCount<=0)
                 {
-                        CurrentByte=*(data++);
-                        CurrentBitCount=(BYTE)((DataLen==1) ? UsedBits-1 : 7);
-                        DataLen--;
-                        if (DataLen==-1)
+                        if (DataLen==0)         // the end: no byte to read
                         {
                                 //EarState=!EarState;
                                 Pause=Tape[CurBlock].Pause;
                                 EventNextBlock();
                                 return(true);
                         }
+                        CurrentByte=*(data++);
+                        CurrentBitCount=(BYTE)((DataLen==1) ? UsedBits-1 : 7);
+                        DataLen--;
                 }
                 else
                 {
