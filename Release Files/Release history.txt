@@ -4,7 +4,7 @@ This can be done manually or via Options > Configuration > Reset To Default Sett
 
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Version 1.42 - 09/07/2025 (by John Stroebel and Paul Farrow)
+Version 1.42 - 12/30/2026 (by John Stroebel and Paul Farrow)
 * Bug fixes:
   - Bottom 3 volume levels of AY sound output were being capped to 0.
   - Relaxed IO port decoding of high byte for 0xFD low byte on Spectrum machines.
@@ -45,6 +45,7 @@ Version 1.42 - 09/07/2025 (by John Stroebel and Paul Farrow)
     listings that extend beyond the 48k boundary on Spectrum 128 and Spectrum +2/+2A/+3 machines.
   - Fixed unsupported BIN and ROM file types for cartridges.
   - Fixed issue loading BASIC files that contain numbers represented by a single decimal point.
+  - Fixed cases in which the Z80 program counter and stack pointer do not properly wrap.
 * Enhancements:
   - Added an Automatic selection to Fullscreen display options, which uses the screen
     resolution detected at application start. Also changed default width setting to

@@ -551,7 +551,7 @@ case 0xb3:	/* OTIR */
     AddToMCycle(5);
     contend_io( BC, 1 );
     contend( PC, 1 ); contend( PC, 1 ); contend( PC  , 1 ); contend( PC, 1 );
-    contend( PC, 1 ); contend( PC, 1 ); contend( PC-1, 1 );
+    contend( PC, 1 ); contend( PC, 1 ); contend( (WORD)(PC-1), 1 );
     PC-=(WORD)2;
     z80_loopFlags(1);
   } else {
@@ -659,7 +659,7 @@ case 0xbb:	/* OTDR */
     AddToMCycle(5);
     contend_io( BC, 1 );
     contend( PC, 1 ); contend( PC, 1 ); contend( PC  , 1 ); contend( PC, 1 );
-    contend( PC, 1 ); contend( PC, 1 ); contend( PC-1, 1 );
+    contend( PC, 1 ); contend( PC, 1 ); contend( (WORD)(PC-1), 1 );
     PC-=(WORD)2;
     z80_loopFlags(1);
   } else {

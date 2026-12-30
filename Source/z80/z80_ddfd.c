@@ -553,15 +553,15 @@ break;
 
 case 0xe3:		/* EX (SP),REGISTER */
 {
-  BYTE bytetempl=readbyte(SP), bytetemph=readbyte(SP+1);
+  BYTE bytetempl=readbyte(SP), bytetemph=readbyte((WORD)(SP+1));
   Z_=bytetempl; W_=bytetemph;
   InsertMCycle(3);
   InsertMCycle(4);
-  contend( SP, 3 ); contend( SP+1, 4 );
-  writebyte(SP,REGISTERL); writebyte(SP+1,REGISTERH);
+  contend( SP, 3 ); contend( (WORD)(SP+1), 4 );
+  writebyte(SP,REGISTERL); writebyte((WORD)(SP+1),REGISTERH);
   InsertMCycle(3);
   InsertMCycle(5);
-  contend( SP, 3 ); contend( SP+1, 5 );
+  contend( SP, 3 ); contend( (WORD)(SP+1), 5 );
   REGISTERL=Z_; REGISTERH=W_;
 }
 break;

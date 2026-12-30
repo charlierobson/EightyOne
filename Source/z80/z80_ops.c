@@ -956,13 +956,13 @@ int z80_do_opcode()
     case 0xc2:		/* JP NZ,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(!( F & FLAG_Z ));
       break;
     case 0xc3:		/* JP nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
 #pragma warn -8008
       JP(1);
 #pragma warn .8008
@@ -970,7 +970,7 @@ int z80_do_opcode()
     case 0xc4:		/* CALL NZ,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(!(F & FLAG_Z ));
       break;
     case 0xc5:		/* PUSH BC */
@@ -1002,7 +1002,7 @@ int z80_do_opcode()
     case 0xca:		/* JP Z,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(F & FLAG_Z);
       break;
     case 0xcb:		/* CBxx opcodes */
@@ -1023,13 +1023,13 @@ int z80_do_opcode()
     case 0xcc:		/* CALL Z,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(F & FLAG_Z);
       break;
     case 0xcd:		/* CALL nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
 #pragma warn -8008
       CALL(1);
 #pragma warn .8008
@@ -1058,7 +1058,7 @@ int z80_do_opcode()
     case 0xd2:		/* JP NC,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(!( F & FLAG_C ));
       break;
     case 0xd3:		/* OUT (nn),A */
@@ -1074,7 +1074,7 @@ int z80_do_opcode()
     case 0xd4:		/* CALL NC,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(!(F & FLAG_C));
       break;
     case 0xd5:		/* PUSH DE */
@@ -1110,7 +1110,7 @@ int z80_do_opcode()
     case 0xda:		/* JP C,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(F & FLAG_C);
       break;
     case 0xdb:		/* IN A,(nn) */
@@ -1129,7 +1129,7 @@ int z80_do_opcode()
     case 0xdc:		/* CALL C,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(F & FLAG_C);
       break;
     case 0xdd:		/* DDxx opcodes */
@@ -1176,27 +1176,27 @@ int z80_do_opcode()
     case 0xe2:		/* JP PO,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(!( F & FLAG_P ));
       break;
     case 0xe3:		/* EX (SP),HL */
       {
-	BYTE bytetempl=readbyte(SP), bytetemph=readbyte(SP+1);
+	BYTE bytetempl=readbyte(SP), bytetemph=readbyte((WORD)(SP+1));
 	Z_=bytetempl; W_=bytetemph;
         InsertMCycle(3);
         InsertMCycle(4);
         InsertMCycle(3);
         InsertMCycle(5);
-	contend( SP, 3 ); contend( SP+1, 4 );
-	contend( SP, 3 ); contend( SP+1, 5 );
-	writebyte(SP,L); writebyte(SP+1,H);
+	contend( SP, 3 ); contend( (WORD)(SP+1), 4 );
+	contend( SP, 3 ); contend( (WORD)(SP+1), 5 );
+	writebyte(SP,L); writebyte((WORD)(SP+1),H);
 	HL=WZ_;
       }
       break;
     case 0xe4:		/* CALL PO,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(!(F & FLAG_P));
       break;
     case 0xe5:		/* PUSH HL */
@@ -1228,7 +1228,7 @@ int z80_do_opcode()
     case 0xea:		/* JP PE,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(F & FLAG_P);
       break;
     case 0xeb:		/* EX DE,HL */
@@ -1239,7 +1239,7 @@ int z80_do_opcode()
     case 0xec:		/* CALL PE,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(F & FLAG_P);
       break;
     case 0xed:		/* EDxx opcodes */
@@ -1279,7 +1279,7 @@ int z80_do_opcode()
     case 0xf2:		/* JP P,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(!( F & FLAG_S ));
       break;
     case 0xf3:		/* DI */
@@ -1288,7 +1288,7 @@ int z80_do_opcode()
     case 0xf4:		/* CALL P,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(!(F & FLAG_S));
       break;
     case 0xf5:		/* PUSH AF */
@@ -1323,7 +1323,7 @@ int z80_do_opcode()
     case 0xfa:		/* JP M,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       JP(F & FLAG_S);
       break;
     case 0xfb:		/* EI */
@@ -1333,7 +1333,7 @@ int z80_do_opcode()
     case 0xfc:		/* CALL M,nnnn */
       InsertMCycle(3);
       InsertMCycle(3);
-      contend( PC, 3 ); contend( PC+1, 3 );
+      contend( PC, 3 ); contend( (WORD)(PC+1), 3 );
       CALL(F & FLAG_S);
       break;
     case 0xfd:		/* FDxx opcodes */
