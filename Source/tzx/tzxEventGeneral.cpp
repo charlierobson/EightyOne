@@ -125,7 +125,7 @@ bool TTZXFile::EventGeneral(void)
 
         if (phase==1)
         {
-                if (*PulseList && PulseCount<Tape[CurBlock].Head.General.NPP)
+                if (PulseCount<Tape[CurBlock].Head.General.NPP && *PulseList)
                 {
                         TZXEventCounter += TZXSCALE(*PulseList);
                         EarState=!EarState;
@@ -167,7 +167,7 @@ bool TTZXFile::EventGeneral(void)
                 CurBlockProgress=0;
 
                 CurrentBitCount=0;
-                CurrentByte=(data[0]<<8) | data[1];
+                CurrentByte=data[1];    // (data[0], before the block, was never used: only bits 0-7 are)
                 CurrentBitCount=8;
                 CurrentBit=(CurrentByte&SymbolMask) >> SymbolShift;
                 PulseList = Tape[CurBlock].SymDefD + (CurrentBit*Tape[CurBlock].Head.General.NPD);
@@ -179,7 +179,7 @@ bool TTZXFile::EventGeneral(void)
 
         if (phase==3)
         {
-                if (*PulseList && PulseCount<Tape[CurBlock].Head.General.NPD)
+                if (PulseCount<Tape[CurBlock].Head.General.NPD && *PulseList)
                 {
                         TZXEventCounter += TZXSCALE(*PulseList);
                         EarState=!EarState;
@@ -194,7 +194,6 @@ bool TTZXFile::EventGeneral(void)
                 if (CurrentBitCount<=0)
                 {
                         data++;
-                        CurrentByte=(data[0]<<8) | data[1];
 
                         CurBlockProgress++;
 
@@ -210,6 +209,7 @@ bool TTZXFile::EventGeneral(void)
                                 EventNextBlock();
                                 return(true);
                         }
+                        CurrentByte=data[1];    // read once there is one (not past the block's end)
                 }
                 else    CurrentByte<<=SymbolSize;
 

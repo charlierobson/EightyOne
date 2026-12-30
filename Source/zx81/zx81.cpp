@@ -1939,7 +1939,7 @@ int zx81_do_scanline(SCANLINE *CurScanLine)
                                 {
                                         BYTE* startScanline = CurScanLine->scanline + CurScanLine->scanline_len;
                                         BYTE* afterScanline = CurScanLine->scanline + scanlineActivePixelLength;
-                                        memcpy(afterScanline, startScanline, CurScanLine->scanline_len);
+                                        memmove(afterScanline, startScanline, CurScanLine->scanline_len);   // (the two overlap)
 
                                         memset(CurScanLine->scanline, BLANKCOLOUR, scanlinePixelLength);
 
